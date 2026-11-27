@@ -817,8 +817,18 @@ def optimize_fenicsx(p, mesh_cache=None, max_iter=None):
     if ctx.comm.rank == 0:
         print(f"[fenicsx-opt] J₀={J0_raw:.4e}  J_scale={J_scale:.4e}", flush=True)
 
+    # Caché del último directo (27-nov-2026): trust-constr pide Ĵ y ∇Ĵ en el mismo punto y el gradiente volvía a resolver
+    # el estado; con la caché cada punto cuesta un directo y un adjunto. Los resultados no cambian (el directo es determinista).
+    cache = {"x": None, "r": None}
+
+    def directo(x):
+        if cache["x"] is None or not np.array_equal(cache["x"], x):
+            Q_c, zp_c = _unpack(x)
+            cache["r"], cache["x"] = _solve_forward(ctx, Q_c, zp_c), np.array(x, float)
+        return cache["r"]
+
     def fun(x):
-        J = functional_fenicsx(x, ctx)
+        J = directo(x)["J"]
         history["Q"].append(x[:-1].copy())
         history["zp"].append(float(x[-1]))
         history["J"].append(float(J))
@@ -861,7 +871,7 @@ def optimize_fenicsx(p, mesh_cache=None, max_iter=None):
         if ctx.comm.rank == 0:
             print(f"[fenicsx-opt grad #{n_jac[0]+1}] adjunto en z_p={zp_c:.1f}m ...",
                   flush=True)
-        states = _solve_forward(ctx, Q_c, zp_c)
+        states = directo(x)
         grad, adj_states = _solve_adjoint_grad(ctx, states)
         n_jac[0] += 1
         if save_on and ctx.comm.rank == 0:
