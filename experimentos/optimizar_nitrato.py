@@ -41,10 +41,12 @@ DIR_OUT = os.path.join(CODIGO, "data", "output", "optimizacion_nitrato")
 
 
 def main(modelo, variante=None, c_limite=None, x0=None, etiqueta=None, barrera0=None, radio0=None, factible=None, f=None,
-         zp0=None, chi_bueno=None, nit_min=None, nit_previas=None):
+         zp0=None, chi_bueno=None, nit_min=None, nit_previas=None, estado=None, restaurar=None):
     """variante: nombre de config/<variante>.json (p.ej. nitrato_estricto) y c_limite [kg/m³]; salida
     aparte en data/output/optimizacion_<variante>/ para no pisar los resultados estándar. x0: ruta de un iterado
-    guardado desde el que se reanuda; etiqueta: sufijo de las salidas."""
+    guardado desde el que se reanuda; etiqueta: sufijo de las salidas. estado=1: guarda el estado completo de trust-constr de
+    cada iteración en <nombre>_estado/itNNN.npz; restaurar=<itNNN.npz>: reanuda exactamente desde ese estado (misma secuencia
+    de iterados que la corrida original; funtions/reanudar_trust_constr.py)."""
     global DIR_OUT, C_LIMITE
     if variante:
         DIR_OUT = os.path.join(CODIGO, "data", "output", f"optimizacion_{variante}")
@@ -88,7 +90,9 @@ def main(modelo, variante=None, c_limite=None, x0=None, etiqueta=None, barrera0=
     p.C_ref = C_LIMITE / f
     print(f"MODELO={modelo} pico_modelo={pico:.4e} f={f:.4e} C_ref_modelo={p.C_ref:.4e}", flush=True)
 
-    if x0:
+    if restaurar:
+        p.opt_restaurar, x0 = restaurar, np.asarray(np.load(restaurar)["x"], float)
+    elif x0:
         d = json.load(open(x0))
         p.opt_x0, x0 = x0, np.asarray(d.get("x", d.get("x_opt")), float)
     else:
@@ -105,10 +109,11 @@ def main(modelo, variante=None, c_limite=None, x0=None, etiqueta=None, barrera0=
         return dict(J=float(r["J"]), J1=float(r["J1"]), J2=float(J2), J3=float(J3))
 
     tabla = {"x0": comp(x0[:-1], x0[-1])}
-    if not getattr(p, "opt_x0", None):     # referencias del arranque estándar (al reanudar ya están en la corrida original)
+    if not getattr(p, "opt_x0", None) and not restaurar:     # referencias del arranque estándar (al reanudar ya están en la corrida original)
         tabla.update({"x0_recortado_Qmax": comp(np.full(nQ, p.Q_max), zp0), "Q=0": comp(np.zeros(nQ), zp0)})
     # iterado aceptado en cada iteración y paro limpio: touch <DIR_OUT>/<nombre>_progreso.stop
     p.opt_progreso = os.path.join(DIR_OUT, f"{nombre}_progreso")
+    p.opt_estado = os.path.join(DIR_OUT, f"{nombre}_estado") if estado and estado != "0" else None
     if os.path.exists(p.opt_progreso + ".stop"):
         os.remove(p.opt_progreso + ".stop")
     res = optimize_fenicsx(p, mesh_cache=mc)
@@ -117,7 +122,7 @@ def main(modelo, variante=None, c_limite=None, x0=None, etiqueta=None, barrera0=
     for k, v in tabla.items():
         print(f"{k:20s}", {a: f"{b:.4e}" for a, b in v.items()}, flush=True)
 
-    out = dict(modelo=modelo, pico_modelo=pico, f=f, C_ref_modelo=p.C_ref, x0=x0.tolist(), x0_de=getattr(p, "opt_x0", None),
+    out = dict(modelo=modelo, pico_modelo=pico, f=f, C_ref_modelo=p.C_ref, x0=x0.tolist(), x0_de=getattr(p, "opt_x0", None) or restaurar,
                x_opt=xo.tolist(), nit=int(res.nit), success=bool(res.success),
                msg=str(res.message), tabla=tabla)
     with open(os.path.join(DIR_OUT, f"{nombre}.json"), "w") as fh:

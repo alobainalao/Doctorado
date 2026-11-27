@@ -34,6 +34,7 @@ Controles: x = [Q_0, …, Q_{Nt−1}, z_p] (misma convención que
 (L-BFGS-B). Requiere el entorno `fenics_env` (dolfinx 0.11.0 conda-forge,
 ver fenicsx/README.md). `app.py` despacha automáticamente a ese entorno.
 """
+import contextlib
 import json
 import os
 import numpy as np
@@ -785,8 +786,17 @@ def optimize_fenicsx(p, mesh_cache=None, max_iter=None):
     # Reanudar (opcional): x0 desde un iterado guardado (<opt_x0>: "x" de <modelo>_progreso.json o "x_opt" de
     # <modelo>.json). trust-constr no guarda su estado (BFGS, radio, barrera), así que se reinician; con un punto
     # admisible conviene una barrera inicial pequeña (opt_barrera0) para no alejarlo de las restricciones activas.
+    # Reanudación exacta (opcional, opt_restaurar): el estado completo de trust-constr guardado en una iteración de otra
+    # corrida (opt_estado), con funtions/reanudar_trust_constr.py; la secuencia de iterados es la de la corrida original.
+    restaurar = getattr(p, "opt_restaurar", None)
+    if restaurar:
+        from funtions.reanudar_trust_constr import preparar_reanudacion
+        reanud = preparar_reanudacion(restaurar)
+        x0 = np.asarray(reanud["datos"]["x"], float)
+        if ctx.comm.rank == 0:
+            print(f"[fenicsx-opt] reanudación exacta desde {restaurar} (iteración {reanud['nit']}, z_p={x0[-1]:.2f})", flush=True)
     x0_ruta = getattr(p, "opt_x0", None)
-    if x0_ruta:
+    if x0_ruta and not restaurar:
         d = json.load(open(x0_ruta))
         x0 = np.asarray(d.get("x", d.get("x_opt")), float)
         if len(x0) != len(Q0) + 1:
@@ -912,7 +922,9 @@ def optimize_fenicsx(p, mesh_cache=None, max_iter=None):
     # sobre el conjunto contraído un 0.1 % del ancho de cada cota.
     factible = bool(getattr(p, "opt_factible", False))
     xi0 = x0 / s
-    if factible:
+    if restaurar:
+        xi0 = reanud["xi"]                  # el iterado tal cual (sin proyectar: es admisible y su holgura es la original)
+    elif factible:
         margen = min([np.min(np.r_[xi0 - lb_s, ub_s - xi0] / np.r_[ub_s - lb_s, ub_s - lb_s])] +
                      [np.min(np.r_[A_ @ xi0 - l_, u_ - A_ @ xi0] / np.r_[u_ - l_, u_ - l_]) for A_, l_, u_ in lin])
         if margen < 1e-6:
@@ -927,6 +939,14 @@ def optimize_fenicsx(p, mesh_cache=None, max_iter=None):
     # siguiente iteración guardando el resultado como siempre.
     progreso = getattr(p, "opt_progreso", None)
     parado = [None]
+    # Estado de trust-constr de cada iteración (opcional, opt_estado: carpeta), para reanudar exactamente con opt_restaurar.
+    from funtions.reanudar_trust_constr import BFGSReanudable, Ultimo, guardar_estado, primer_subproblema
+    estado_dir = getattr(p, "opt_estado", None)
+    if estado_dir and ctx.comm.rank == 0:
+        os.makedirs(estado_dir, exist_ok=True)
+    hess = reanud["hess"] if restaurar else BFGSReanudable()
+    ultimo = Ultimo(lambda xi: jac(s * xi) * s)
+    nit_previas = reanud["nit"] - 1 if restaurar else int(getattr(p, "opt_nit_previas", 0))
 
     def criticidad(xk, state):
         z, residuo = proyectar(xk - state.grad, lb_s, ub_s, lin)
@@ -945,6 +965,11 @@ def optimize_fenicsx(p, mesh_cache=None, max_iter=None):
                     json.dump(reg, fh)
                 with open(progreso + ".jsonl", "a") as fh:
                     fh.write(json.dumps(reg) + "\n")
+        if estado_dir and ctx.comm.rank == 0:
+            k = int(state.nit) + nit_previas
+            guardar_estado(os.path.join(estado_dir, f"it{k:03d}.npz"), xk, state, hess, ultimo,
+                           opts.get("initial_tr_radius", 1.0), opts.get("initial_constr_penalty", 1.0), opts["maxiter"], k,
+                           x=s * np.asarray(xk), s=s)
         if progreso and os.path.exists(progreso + ".stop"):
             if ctx.comm.rank == 0:
                 print(f"[fenicsx-opt] paro pedido ({progreso}.stop)", flush=True)
@@ -965,10 +990,13 @@ def optimize_fenicsx(p, mesh_cache=None, max_iter=None):
         opts.update(initial_barrier_parameter=float(barrera0), initial_barrier_tolerance=float(barrera0))
     if getattr(p, "opt_radio0", None):
         opts["initial_tr_radius"] = float(p.opt_radio0)
-    res = minimize(lambda xi: fun(s * xi), xi0, jac=lambda xi: jac(s * xi) * s, method="trust-constr",
-                   bounds=Bounds(lb_s, ub_s, keep_feasible=factible),
-                   constraints=[LinearConstraint(A_, l_, u_, keep_feasible=factible) for A_, l_, u_ in lin],
-                   callback=criticidad, options=opts)
+    if restaurar:
+        opts.update(reanud["opciones"])     # μ y tolerancia guardados; Δ₀, penalización inicial y maxiter de la original
+    with (primer_subproblema(*reanud["primer"]) if restaurar else contextlib.nullcontext()):
+        res = minimize(lambda xi: fun(s * xi), xi0, jac=ultimo, hess=hess, method="trust-constr",
+                       bounds=Bounds(lb_s, ub_s, keep_feasible=factible),
+                       constraints=[LinearConstraint(A_, l_, u_, keep_feasible=factible) for A_, l_, u_ in lin],
+                       callback=criticidad, options=opts)
     res.x = s * res.x
     if parado[0] == "usuario":
         res.success, res.message = False, "paro pedido por el usuario"

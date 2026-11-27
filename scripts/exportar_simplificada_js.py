@@ -18,9 +18,12 @@ import os
 import numpy as np
 
 CODIGO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-V = "nitrato_vscale_malla_eje_g1_prom"
+# Serie 33 por defecto; la 34 (experimentos/serie34_diseno.md) con SIMPL_SERIE=34, SIMPL_VARIANTE=…_prom_h2 y SIMPL_SUFIJO=_h2:
+# principal R1 (mrmt_block_r1), consistencia R2 (reanudación exacta desde la iteración 25 de R1) y R3 (z_p⁰ = −200 m).
+SERIE = os.environ.get("SIMPL_SERIE", "33")
+V = os.environ.get("SIMPL_VARIANTE", "nitrato_vscale_malla_eje_g1_prom")
 DIR_OPT = os.path.join(CODIGO, "data", "output", f"optimizacion_{V}")
-DIR_SIM = os.path.join(CODIGO, "data", "output", "simplificada")
+DIR_SIM = os.path.join(CODIGO, "data", "output", "simplificada" + os.environ.get("SIMPL_SUFIJO", ""))
 PRES_DEF = os.path.join(os.path.dirname(CODIGO), "presentaciones", "avance1-doc-simplificada")
 ESC = 9.939                         # m por unidad de escena
 
@@ -31,6 +34,8 @@ def jsonl(ruta):
 
 def trayectoria():
     """Iterados de la corrida principal y de su continuación (la 1.ª línea de «sigue» repite el último iterado)."""
+    if SERIE == "34":
+        return jsonl(os.path.join(DIR_OPT, "mrmt_block_r1_progreso.jsonl"))
     tray = jsonl(os.path.join(DIR_OPT, "mrmt_block_progreso.jsonl"))
     # continuaciones en orden (sigue2 reanuda la que mató el OOM el 26-nov); cada una repite el último iterado de la anterior
     for etq in ("sigue", "sigue2", "sigue3"):
@@ -44,7 +49,22 @@ def optimo_js():
     tray = trayectoria()
     ult, ini = tray[-1], tray[0]
     cons = {}
-    for etq, previas in (("zp200", 0), ("reinicio25", 25)):
+    if SERIE == "34":
+        # R2 empieza en un iterado de R1: su nit 1 es la iteración de R1 cuyo punto coincide con su primer punto
+        for etq, nombre in (("reanudacion", "r2"), ("zp200", "r3")):
+            t = jsonl(os.path.join(DIR_OPT, f"mrmt_block_{nombre}_progreso.jsonl"))
+            if not t:
+                continue
+            previas = 0
+            if nombre == "r2":
+                previas = next((r["nit"] - 1 for r in tray if np.array_equal(r["x"], t[0]["x"])), 24)
+            cons[etq] = dict(nit=t[-1]["nit"] + previas, J=t[-1]["J"], chi=t[-1]["chi"], zp=t[-1]["x"][-1], previas=previas,
+                             historia=[[r["nit"] + previas, r["J"], r["chi"], r["x"][-1]] for r in t])
+            if nombre == "r2":              # diferencia con R1 en cada iteración común: la prueba de consistencia
+                ref = {r["nit"]: np.asarray(r["x"]) for r in tray}
+                cons[etq]["dif"] = [[r["nit"] + previas, float(np.max(np.abs(np.asarray(r["x"]) - ref[r["nit"] + previas])))]
+                                    for r in t if r["nit"] + previas in ref]
+    for etq, previas in (() if SERIE == "34" else (("zp200", 0), ("reinicio25", 25))):
         t = jsonl(os.path.join(DIR_OPT, f"mrmt_block_{etq}_progreso.jsonl"))
         if t:
             base = t[-1]["nit"] - 1
