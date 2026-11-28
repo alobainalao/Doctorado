@@ -32,10 +32,21 @@ def jsonl(ruta):
     return [json.loads(l) for l in open(ruta)] if os.path.exists(ruta) else []
 
 
+def con_continuacion(nombre):
+    """Serie 34: iterados de una corrida y de su continuación <nombre>_sigue (reanudación exacta desde su último estado con
+    tope de iteraciones mayor, hasta χ < 10⁻⁴; su 1.ª línea repite el último iterado), numerados como la corrida."""
+    tray = jsonl(os.path.join(DIR_OPT, f"mrmt_block_{nombre}_progreso.jsonl"))
+    sig = jsonl(os.path.join(DIR_OPT, f"mrmt_block_{nombre}_sigue_progreso.jsonl"))
+    if tray and sig:
+        base = tray[-1]["nit"] - 1
+        tray += [r for r in (dict(r, nit=r["nit"] + base) for r in sig) if r["nit"] > tray[-1]["nit"]]
+    return tray
+
+
 def trayectoria():
     """Iterados de la corrida principal y de su continuación (la 1.ª línea de «sigue» repite el último iterado)."""
     if SERIE == "34":
-        return jsonl(os.path.join(DIR_OPT, "mrmt_block_r1_progreso.jsonl"))
+        return con_continuacion("r1")
     tray = jsonl(os.path.join(DIR_OPT, "mrmt_block_progreso.jsonl"))
     # continuaciones en orden (sigue2 reanuda la que mató el OOM el 26-nov); cada una repite el último iterado de la anterior
     for etq in ("sigue", "sigue2", "sigue3"):
@@ -52,7 +63,7 @@ def optimo_js():
     if SERIE == "34":
         # R2 empieza en un iterado de R1: su nit 1 es la iteración de R1 cuyo punto coincide con su primer punto
         for etq, nombre in (("reanudacion", "r2"), ("zp200", "r3")):
-            t = jsonl(os.path.join(DIR_OPT, f"mrmt_block_{nombre}_progreso.jsonl"))
+            t = con_continuacion(nombre)
             if not t:
                 continue
             previas = 0

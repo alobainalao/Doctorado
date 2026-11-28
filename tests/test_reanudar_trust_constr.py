@@ -2,7 +2,8 @@
 Prueba de funtions/reanudar_trust_constr.py: una optimización trust-constr con la misma estructura que la del acuífero
 (cotas y restricciones lineales acopladas tipo tanque, todas keep_feasible, BFGS, gtol y xtol de optimize_fenicsx) sobre
 un funcional no convexo barato; se corre completa guardando el estado de cada iteración y se reanuda desde varias
-iteraciones: la secuencia reanudada tiene que coincidir con la original.
+iteraciones: la secuencia reanudada tiene que coincidir con la original. También una corrida con un tope de iteraciones
+más corto, continuada desde su último estado con el tope de la original (seguir hasta χ < tol sin repetir lo hecho).
 
     python -m tests.test_reanudar_trust_constr        # fenics_env o cualquiera con scipy 1.17
 """
@@ -49,7 +50,7 @@ def correr(xi0, hess, opciones, primer=None, guardar=None, previas=0):
         k = state.nit + previas
         tray.append((k, np.array(xk), float(state.fun)))
         if guardar:
-            guardar_estado(os.path.join(guardar, f"it{k:03d}.npz"), xk, state, hess, ult, 1.0, 1.0, MAXITER, k)
+            guardar_estado(os.path.join(guardar, f"it{k:03d}.npz"), xk, state, hess, ult, 1.0, 1.0, opts["maxiter"] + previas, k)
         return False
     opts = dict(maxiter=MAXITER, gtol=1e-12, xtol=1e-8)
     opts.update(opciones)
@@ -82,6 +83,18 @@ def main():
         peor = max(peor, dif)
         print(f"reanudada desde {k:2d}: {len(re)} iteraciones (hasta la {re[-1][0]}, original hasta la {orig[-1][0]}), "
               f"máx |x − x_original| = {dif:.2e}")
+    # corrida con tope 30 continuada desde su último estado con el tope acumulado de la original
+    dc = tempfile.mkdtemp(prefix="reanudar_corta_")
+    corta = correr(x0, BFGSReanudable(), {"maxiter": 30}, guardar=dc)
+    k = corta[-1][0]
+    r = preparar_reanudacion(os.path.join(dc, f"it{k:03d}.npz"))
+    r["opciones"]["maxiter"] = MAXITER - (k - 1)
+    re = correr(r["xi"], r["hess"], r["opciones"], primer=r["primer"], previas=k - 1)
+    ref = {kk: x for kk, x, _ in orig}
+    dif = max(np.max(np.abs(x - ref[kk])) for kk, x, _ in corta + re if kk in ref)
+    peor = max(peor, dif)
+    print(f"tope 30 y continuación desde la {k}: hasta la {re[-1][0]} (original hasta la {orig[-1][0]}), "
+          f"máx |x − x_original| = {dif:.2e}")
     print("OK" if peor < 1e-10 else "FALLA", f"(peor diferencia {peor:.2e})")
     return peor < 1e-10
 

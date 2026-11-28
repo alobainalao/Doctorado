@@ -978,7 +978,8 @@ def optimize_fenicsx(p, mesh_cache=None, max_iter=None):
         if estado_dir and ctx.comm.rank == 0:
             k = int(state.nit) + nit_previas
             guardar_estado(os.path.join(estado_dir, f"it{k:03d}.npz"), xk, state, hess, ultimo,
-                           opts.get("initial_tr_radius", 1.0), opts.get("initial_constr_penalty", 1.0), opts["maxiter"], k,
+                           opts.get("initial_tr_radius", 1.0), opts.get("initial_constr_penalty", 1.0),
+                           opts["maxiter"] + nit_previas, k,
                            x=s * np.asarray(xk), s=s)
         if progreso and os.path.exists(progreso + ".stop"):
             if ctx.comm.rank == 0:
@@ -1002,6 +1003,8 @@ def optimize_fenicsx(p, mesh_cache=None, max_iter=None):
         opts["initial_tr_radius"] = float(p.opt_radio0)
     if restaurar:
         opts.update(reanud["opciones"])     # μ y tolerancia guardados; Δ₀, penalización inicial y maxiter de la original
+    if getattr(p, "opt_maxiter_total", None):   # tope acumulado explícito (p. ej. seguir hasta χ < chi_tol tras el de la original)
+        opts["maxiter"] = int(p.opt_maxiter_total) - nit_previas
     with (primer_subproblema(*reanud["primer"]) if restaurar else contextlib.nullcontext()):
         res = minimize(lambda xi: fun(s * xi), xi0, jac=ultimo, hess=hess, method="trust-constr",
                        bounds=Bounds(lb_s, ub_s, keep_feasible=factible),

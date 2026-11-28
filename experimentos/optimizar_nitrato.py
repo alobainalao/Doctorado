@@ -3,7 +3,7 @@ Optimización adjunta (FEniCSx) con config/nitrato.json: nitrato, J1/J2/J3 norma
 
     python -m experimentos.optimizar_nitrato <adr|mrmt_semi|mrmt_block> [variante c_limite] [--x0=RUTA --etiqueta=E
                                              --barrera0=B --radio0=R --factible=1 --zp0=Z
-                                             --chi_bueno=C --nit_min=N --nit_previas=K]
+                                             --chi_bueno=C --nit_min=N --nit_previas=K --maxiter=M]
 
 --x0: reanuda desde un iterado guardado (<modelo>_progreso.json o <modelo>.json, de cualquier modelo); --etiqueta:
 las salidas pasan a <modelo>_<etiqueta>[_progreso].json para no pisar las de la corrida original; --barrera0 y
@@ -12,7 +12,8 @@ todos los iterados admisibles (keep_feasible; x0 se proyecta al interior si hace
 el mismo nombre la corrida no arranca: nunca sobrescribe resultados. --f=<variante>: usa la escala f de la fuente de otra
 variante (necesario si la fuente está apagada: el pico sin bombeo es 0). --zp0: profundidad inicial [m] del arranque
 estándar en lugar de la de la config. --chi_bueno, --nit_min: parada práctica con χ ≤ C tras al menos N iteraciones
-acumuladas (--nit_previas: las de la corrida de la que se reanuda); además del paro por χ < 1e-4.
+acumuladas (--nit_previas: las de la corrida de la que se reanuda); además del paro por χ < 1e-4. --maxiter: tope de
+iteraciones acumuladas (por defecto 100; con --restaurar, el de la corrida original): para seguir hasta χ < 1e-4.
 
 La fuente se escala por f tal que el pico de C sin bombeo (ADR) sea 42 mg/L como N = 0.1859 kg/m³ de
 nitrato. El modelo es lineal en C, así que equivale a expresar C_ref = 0.05 kg/m³ (valor guía OMS)
@@ -41,7 +42,8 @@ DIR_OUT = os.path.join(CODIGO, "data", "output", "optimizacion_nitrato")
 
 
 def main(modelo, variante=None, c_limite=None, x0=None, etiqueta=None, barrera0=None, radio0=None, factible=None, f=None,
-         zp0=None, chi_bueno=None, nit_min=None, nit_previas=None, estado=None, restaurar=None):
+         zp0=None, chi_bueno=None, nit_min=None, nit_previas=None, estado=None, restaurar=None,
+         maxiter=None):
     """variante: nombre de config/<variante>.json (p.ej. nitrato_estricto) y c_limite [kg/m³]; salida
     aparte en data/output/optimizacion_<variante>/ para no pisar los resultados estándar. x0: ruta de un iterado
     guardado desde el que se reanuda; etiqueta: sufijo de las salidas. estado=1: guarda el estado completo de trust-constr de
@@ -100,6 +102,7 @@ def main(modelo, variante=None, c_limite=None, x0=None, etiqueta=None, barrera0=
     p.opt_barrera0, p.opt_radio0, p.opt_factible = barrera0, radio0, bool(factible)
     p.opt_zp0, p.opt_chi_bueno = zp0, float(chi_bueno) if chi_bueno else None
     p.opt_nit_min, p.opt_nit_previas = int(nit_min or 0), int(nit_previas or 0)
+    p.opt_maxiter_total = int(maxiter) if maxiter else None
     w1, w2, w3 = _pesos_J(p, nQ * p.dt)
 
     def comp(Q, zp):

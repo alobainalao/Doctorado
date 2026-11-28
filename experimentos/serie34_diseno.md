@@ -52,6 +52,17 @@ sin movimiento: la LU de PETSc es determinista.
 
 Uso: `optimizar_nitrato … --estado=1` guarda `<nombre>_estado/itNNN.npz`; `--restaurar=<…>/it025.npz` reanuda.
 
+## Parada solo por χ < 10⁻⁴ (28-nov)
+
+R3 convergió (χ = 8.2·10⁻⁵ en la iteración 77); R1 llegaba a su tope de 100 iteraciones con χ ≈ 5·10⁻⁴. Pedido del usuario:
+R1 sigue hasta cumplir la condición, no por el número de iteraciones. Como el tope no se puede cambiar en una corrida en
+marcha, R1 y R2 se continúan al llegar a él con una reanudación exacta desde su último estado (`r1_sigue`, `r2_sigue`;
+`--maxiter=1000`: tope acumulado, solo red de seguridad). La prueba ampliada (corrida con tope 30 continuada con el tope de
+la original) coincide bit a bit con la corrida sin tope: la continuación es la misma corrida que si nunca hubiera tenido tope.
+Antes de continuar R2 la cola compara el estado completo de R2 y R1 en la iteración 100 (iguales en la 25 y la 39). Los
+campos del óptimo se calculan con el último iterado de R1 o de su continuación; la exportación une cada corrida con la suya.
+Corrección de paso: el estado guardado lleva el tope acumulado (antes, el restante de la corrida reanudada).
+
 ## Presentación (versión simplificada, presentaciones/avance1-doc-simplificada)
 
 `scripts/exportar_simplificada.py js` con los resultados de R1 (y R2, R3 en la consistencia): láminas 3 (estado), 13 y 17
