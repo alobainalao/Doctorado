@@ -11,8 +11,8 @@ conos y eje de 1 m, Δt = 10 h, 72 pasos, N_r = 3, θ_C = 1, escala f de la fuen
 <iterado>: un .json con `x` o `x_opt` (p. ej. optimizacion_<V>/mrmt_block.json) o `<ruta>.jsonl:<nit>` (un iterado de
 <modelo>_progreso.jsonl; nit 1 = punto de arranque factible).
 campos: directo (y adjunto con --adjunto) en ese control. Guarda data/output/simplificada/<etiqueta>.npz: triangulación
-P1, cada 6 pasos h, |u| por nodo (media de los triángulos), C móvil y las tres inmóviles interpolados a P1 (y ψ_h, ψ_C,
-ψ_im,r); en cada paso la concentración y la carga observadas en el pozo (∫δ_p C, ∫δ_p h, el mismo núcleo de J1); los
+P1, en el primer paso y cada CADA pasos h, |u| por nodo (media de los triángulos), C móvil y las tres inmóviles interpolados a
+P1 (y ψ_h, ψ_C, ψ_im,r); en cada paso la concentración y la carga observadas en el pozo (∫δ_p C, ∫δ_p h, el mismo núcleo de J1); los
 términos de Ĵ y, con --adjunto, el gradiente.
 verificar: J y J1 en x ± δ·(s⊙d), s = (Q_max…, 100 m), d unitario: «grad» = −s⊙∇Ĵ normalizado (necesita el .npz de
 `campos <etiqueta> … --adjunto`), «azar» (semilla 42) o «zp» (solo la profundidad).
@@ -24,7 +24,8 @@ se congela y χ salta con movimientos de décimas de metro); una línea por punt
     python -m scripts.exportar_simplificada barrido <etiqueta> <iterado> <zp1,zp2,…> [--recorte=0]
 --grado_h=2 pone la carga en P2 (velocidad continua a trozos lineal en lugar de constante por triángulo).
 --recorte=0 apaga el recorte C ≥ 0 del directo (clip_C, que el adjunto ignora) para ver si los quiebres de Ĵ(z_p) vienen de él.
-js: bandas de nivel (coordenadas de slides-avance3/escena.jsx) y series → src/slides-avance3s/camposBloque.js.
+js: bandas de nivel (coordenadas de slides-avance3/escena.jsx) y series → src/slides-avance3s/camposBloque.js; ráster de
+todos los cuadros para la animación continua → src/slides-avance3s/animBloque.js.
 """
 import json
 import os
@@ -39,7 +40,7 @@ V = os.environ.get("SIMPL_VARIANTE", "nitrato_vscale_malla_eje_g1_prom")    # se
 DIR_OPT = os.path.join(CODIGO, "data", "output", f"optimizacion_{V}")
 DIR_OUT = os.path.join(CODIGO, "data", "output", "simplificada" + os.environ.get("SIMPL_SUFIJO", ""))
 C_LIMITE = 0.05                    # kg/m³ (50 mg/L como nitrato), el de optimizar_nitrato.py
-CADA = 6                           # un cuadro cada 6 pasos (60 h)
+CADA = 2                           # un cuadro cada 2 pasos (20 h) más el primero: 37 cuadros para la animación (28-nov; antes 6)
 S_Z = 100.0                        # escala de z_p [m] en la verificación
 
 
@@ -108,7 +109,7 @@ def campos(etiqueta, iterado, adjunto=False, pasos_max=None):
     Gh, G1 = ctx.Gh, ctx.G                                   # G1: P1 (la carga vive en Gh, P1 o P2 según grado_h)
     xy = G1.tabulate_dof_coordinates()[:, :2]
     tri = np.asarray(G1.dofmap.list, np.int64).reshape(-1, 3)
-    pasos = np.arange(CADA - 1, Nt, CADA)                     # t_{n+1} = (n+1)Δt
+    pasos = np.unique(np.r_[0, np.arange(CADA - 1, Nt, CADA)])   # t_{n+1} = (n+1)Δt; el primer paso siempre
     H = _en_G(ctx, np.asarray(r["h"])[pasos])
     # |u| = |K_z(α²∂x h, ∂z h)|: gradiente de h P1 constante en cada triángulo, K_z medio del triángulo; a los nodos
     # con la media pesada por área de los triángulos que los tocan

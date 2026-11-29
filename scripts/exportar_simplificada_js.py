@@ -8,6 +8,10 @@ Módulos JS de la versión simplificada del avance 3 (src/slides-avance3s/), sol
   camposBloque.js  bandas de nivel de h, |u|, C y C_im,r (y de ψ_h, ψ_C, ψ_im,r) del control inicial y del último
                    iterado, en las coordenadas de slides-avance3/escena.jsx (x' = (x − 816)/9.939, z' = (250.5 − z)/9.939),
                    y las series en el pozo; de data/output/simplificada/{inicial,optimo}.npz (scripts/exportar_simplificada.py).
+  animBloque.js    ráster de h, |u| y C_m (y de ψ_h, ψ_C, ψ_im,r) en TODOS los cuadros guardados (uno cada 2 pasos), en una
+                   rejilla NX × NY de la escena, cuantizado a 8 bits en la escala de cada campo (lineal para h, logarítmica para
+                   |u| y C, logarítmica simétrica para los adjuntos) y comprimido por tramos (RLE) en base64, para la animación
+                   continua y sincronizada de las láminas de campos y de adjuntos (28-nov-2026). 0 = fuera del dominio.
 
     python3 scripts/exportar_simplificada.py js [ruta_de_la_presentacion]
 """
@@ -147,7 +151,83 @@ def bandas(tri, valores, niveles):
 
 
 T_ESTADO = (120.0, 240.0, 480.0, 720.0)   # t [h] de los cuadros del estado: 5, 10, 20 y 30 días
+NX, NY = 320, 96                           # ráster de la animación (escena 1000 × 296: celdas de 31 × 31 m)
+CADA_ADJ = 2                               # los adjuntos, uno de cada 2 cuadros guardados
+PISO_C, PISO_U, PISO_ADJ = 0.1, 1e-3, 0.01   # mínimos de las escalas logarítmicas: mg/L, m/día y fracción del máximo |ψ|
+
+
+def rle_b64(a):
+    """Compresión por tramos de un vector uint8: pares (valor, largo ≤ 255) en base64."""
+    import base64
+    a = np.asarray(a, np.uint8).ravel()
+    corte = np.flatnonzero(np.diff(a)) + 1
+    ini = np.r_[0, corte]
+    largo = np.diff(np.r_[ini, len(a)])
+    val, lar = [], []
+    for v, n in zip(a[ini], largo):
+        while n > 255:
+            val.append(v); lar.append(255); n -= 255
+        val.append(v); lar.append(n)
+    return base64.b64encode(np.stack([val, lar], axis=1).astype(np.uint8).tobytes()).decode()
+
+
+def cuantizar(v, escala):
+    """Campo → uint8 en 1…255 según la escala (0 queda para fuera del dominio); NaN → 0."""
+    if escala["tipo"] == "lin":
+        s = (v - escala["min"]) / (escala["max"] - escala["min"])
+    elif escala["tipo"] == "log":
+        s = (np.log10(np.clip(v, escala["min"], None)) - np.log10(escala["min"])) / (np.log10(escala["max"]) - np.log10(escala["min"]))
+    else:                                   # symlog: signo · log10(|v|/máx) entre el piso y 1, centro en 128
+        r = np.abs(v) / escala["max"]
+        s = 0.5 + 0.5 * np.sign(v) * np.clip((np.log10(np.clip(r, 1e-300, None)) - np.log10(escala["piso"])) / -np.log10(escala["piso"]), 0, 1)
+    q = np.clip(np.round(1 + 254 * np.clip(s, 0, 1)), 1, 255)
+    return np.where(np.isnan(v), 0, q).astype(np.uint8)
+
+
+def raster_js(z, tri):
+    """Ráster de todos los cuadros de un .npz para la animación: {t_h, nx, ny, campo: {escala, cuadros: [rle_b64…]}}."""
+    import matplotlib.tri as mtri
+    xs = 816.0 + ESC * (np.arange(NX) + 0.5) * 1000.0 / NX
+    zs = 250.5 - ESC * (np.arange(NY) + 0.5) * 296.0 / NY
+    XX, ZZ = np.meshgrid(xs, zs)                       # fila j = z', columna i = x'
+    finder = tri.get_trifinder()
+
+    def malla(campo):
+        return mtri.LinearTriInterpolator(tri, campo, trifinder=finder)(XX, ZZ).filled(np.nan)
+
+    mgL = float(z["f"]) * 1000.0
+    sal = dict(t_h=[float(t) for t in z["t_h"]], nx=NX, ny=NY)
+    H, U, C = z["H"], z["U"] * 86400.0, z["C"] * mgL
+    esc = {"H": dict(tipo="lin", min=float(np.floor(H.min())), max=float(np.ceil(H.max())), unidad="m"),
+           "U": dict(tipo="log", min=PISO_U, max=float(U.max()), unidad="m/día"),
+           "C": dict(tipo="log", min=PISO_C, max=float(C.max()), unidad="mg/L")}
+    for k, campo in (("H", H), ("U", U), ("C", C)):
+        sal[k] = dict(escala=esc[k], cuadros=[rle_b64(cuantizar(malla(c), esc[k])) for c in campo])
+    if "psiH" in z.files:
+        ka = list(range(0, len(z["t_h"]), CADA_ADJ))
+        if ka[-1] != len(z["t_h"]) - 1:
+            ka.append(len(z["t_h"]) - 1)
+        sal["t_adj_h"] = [float(z["t_h"][k]) for k in ka]
+
+        def adj(campo):
+            campo = campo[ka]
+            e = dict(tipo="symlog", max=float(np.max(np.abs(campo))), piso=PISO_ADJ, unidad="ψ / máx |ψ|")
+            return dict(escala=e, cuadros=[rle_b64(cuantizar(malla(c), e)) for c in campo])
+        sal["psiH"], sal["psiC"] = adj(z["psiH"]), adj(-z["psiC"])
+        sal["psiIm"] = [adj(-c) for c in z["psiIm"]]
+    return sal
 T_ADJ = (120.0, 360.0, 600.0)             # t [h] de los cuadros de los adjuntos: 5, 15 y 25 días
+
+
+def anim_js():
+    import matplotlib.tri as mtri
+    sal = {}
+    for etq in ("inicial", "optimo"):
+        r = os.path.join(DIR_SIM, f"{etq}.npz")
+        if os.path.exists(r):
+            z = np.load(r)
+            sal[etq] = raster_js(z, mtri.Triangulation(z["xy"][:, 0], z["xy"][:, 1], z["tri"]))
+    return sal
 
 
 def campos_js():
@@ -208,3 +288,12 @@ def main(pres=None):
                      "(MRMT por bloques, FEniCSx, configuración de la optimización). No editar a mano.\n")
             fh.write("export const CAMPOS = " + json.dumps(c, separators=(",", ":")) + ";\n")
         print(f"camposBloque.js: {', '.join(c)} ({os.path.getsize(ruta) / 1e6:.1f} MB)")
+    a = anim_js()
+    if a:
+        ruta = os.path.join(dest, "animBloque.js")
+        with open(ruta, "w") as fh:
+            fh.write("// Generado por codigo/scripts/exportar_simplificada_js.py desde data/output/simplificada/*.npz: ráster de todos los "
+                     "cuadros (RLE en base64, 0 = fuera del dominio) para la animación continua. No editar a mano.\n")
+            fh.write("export const ANIM = " + json.dumps(a, separators=(",", ":")) + ";\n")
+        cuadros = ", ".join(f"{k} ({len(v['t_h'])} cuadros)" for k, v in a.items())
+        print(f"animBloque.js: {cuadros} ({os.path.getsize(ruta) / 1e6:.1f} MB)")

@@ -65,6 +65,13 @@ Corrección de paso: el estado guardado lleva el tope acumulado (antes, el resta
 
 ## Presentación (versión simplificada, presentaciones/avance1-doc-simplificada)
 
+28-nov: revisión de la presentación (rama `simplificada-rev2`; copia de seguridad: etiqueta `simplificada-v01-28nov-antes-revision`).
+Las láminas de campos y de adjuntos pasan a animaciones continuas y sincronizadas (un reloj por lámina, lienzos que
+interpolan entre cuadros guardados): `exportar_simplificada.py` guarda ahora un cuadro cada 2 pasos (CADA = 2, más el primero:
+37 cuadros; antes 6) y `exportar_simplificada_js.py` exporta además `animBloque.js` (ráster 320 × 96 de cada cuadro, 8 bits en la
+escala del campo, RLE en base64). El `inicial.npz` anterior (12 cuadros) queda como `inicial_cada6.npz`; la cola recalculó
+`campos_inicial` con el nuevo CADA (18:47–19:00).
+
 `scripts/exportar_simplificada.py js` con los resultados de R1 (y R2, R3 en la consistencia): láminas 3 (estado), 13 y 17
 (sensibilidad y verificación), 18 (adjuntos), 21 (convergencia de R1 con R2 y R3 superpuestas), 22 (efecto físico del óptimo) y
 23 (cierre). Compilar, revisar las 25 láminas en claro y oscuro, publicar.
