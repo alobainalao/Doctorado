@@ -154,6 +154,42 @@ T_ESTADO = (120.0, 240.0, 480.0, 720.0)   # t [h] de los cuadros del estado: 5, 
 NX, NY = 320, 96                           # ráster de la animación (escena 1000 × 296: celdas de 31 × 31 m)
 CADA_ADJ = 2                               # los adjuntos, uno de cada 2 cuadros guardados
 PISO_C, PISO_U, PISO_ADJ = 0.1, 1e-3, 0.01   # mínimos de las escalas logarítmicas: mg/L, m/día y fracción del máximo |ψ|
+QX, QZ = 40, 13                            # flechas de u: la rejilla de los videos (experimentos/animar.py, Q_PTS)
+
+
+def alfa_config():
+    """Anisotropía α (K_x = α² K_z) de la configuración de la serie (SIMPL_VARIANTE); 2.0 por omisión, como parameters.py."""
+    import json
+    r = os.path.join(CODIGO, "config", os.environ.get("SIMPL_VARIANTE", "nitrato_vscale_malla_eje_g1_prom_h2") + ".json")
+    try:
+        return float(json.load(open(r)).get("alpha", 2.0))
+    except (OSError, ValueError):
+        return 2.0
+
+
+def flechas_js(z, finder):
+    """Dirección de la velocidad de Darcy en cada cuadro, como en los videos de la investigación (experimentos/animar.py,
+    fenicsx/io.py:_render_velocity): flechas de largo fijo (solo dirección) en una rejilla regular de QX × QZ puntos sobre la caja
+    del dominio, los que caen dentro. u = −K_z(α²∂x h, ∂z h): con el gradiente de h P1 del triángulo que contiene cada punto
+    (K_z es un escalar en cada punto y no cambia la dirección). Ángulo en la escena (x a la derecha, z' hacia abajo; la escena
+    tiene la misma escala en x y en z), cuantizado a 256 pasos por vuelta, un vector uint8 en base64 por cuadro."""
+    import base64
+    qx, qz = np.meshgrid(np.linspace(816.0, 10755.0, QX), np.linspace(-2690.5, 250.5, QZ))
+    px, pz = qx.ravel(), qz.ravel()
+    it = finder(px, pz)
+    dentro = it >= 0
+    px, pz, T = px[dentro], pz[dentro], z["tri"][it[dentro]]
+    xy, a2 = z["xy"], alfa_config() ** 2
+    e1, e2 = xy[T[:, 1]] - xy[T[:, 0]], xy[T[:, 2]] - xy[T[:, 0]]
+    det = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+    cuadros = []
+    for h in z["H"]:
+        d1, d2 = h[T[:, 1]] - h[T[:, 0]], h[T[:, 2]] - h[T[:, 0]]
+        gx = (d1 * e2[:, 1] - d2 * e1[:, 1]) / det
+        gz = (d2 * e1[:, 0] - d1 * e2[:, 0]) / det
+        ang = np.arctan2(gz, -a2 * gx)                 # escena: (u_x, −u_z) = (−α²∂x h, +∂z h)
+        cuadros.append(base64.b64encode(np.mod(np.round(ang / (2 * np.pi) * 256), 256).astype(np.uint8).tobytes()).decode())
+    return dict(x=[round(float(v - 816.0) / ESC, 1) for v in px], z=[round(float(250.5 - v) / ESC, 1) for v in pz], cuadros=cuadros)
 
 
 def rle_b64(a):
@@ -203,6 +239,7 @@ def raster_js(z, tri):
            "C": dict(tipo="log", min=PISO_C, max=float(C.max()), unidad="mg/L")}
     for k, campo in (("H", H), ("U", U), ("C", C)):
         sal[k] = dict(escala=esc[k], cuadros=[rle_b64(cuantizar(malla(c), esc[k])) for c in campo])
+    sal["flechas"] = flechas_js(z, finder)
     if "psiH" in z.files:
         ka = list(range(0, len(z["t_h"]), CADA_ADJ))
         if ka[-1] != len(z["t_h"]) - 1:
