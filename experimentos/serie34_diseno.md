@@ -86,3 +86,13 @@ máximo (0.02 % en norma). R3 queda 3·10⁻⁶ por debajo de R1; con Ĵ'' ≈ 3
 escala z_p no está determinado y las dos corridas son el mismo óptimo dentro de la tolerancia de χ. Los términos sí se
 reparten distinto (J₁ +0.8 %, J₂ −0.3 % en R3): la profundidad intercambia calidad por instalación. campos_optimo y la
 exportación a la presentación, 01:16–01:39.
+
+## Barrido en δ de la verificación del gradiente (29-nov)
+
+Pedido del usuario: tomar la proyección del gradiente adjunto en la dirección al azar como verdadera y medir
+e(δ) = |D_δ − ∇Ĵ·d| contra δ (D_δ cociente centrado). Se añadieron δ = 0.3, 0.1, 0.03, 10⁻³, 3·10⁻⁴ y 10⁻⁴ a los dos del 27-nov
+(`exportar_simplificada.py verificar inicial … azar δ`, logs 46_verif_azar_*). Resultado: e = 1.24e-5, 1.25e-5, 8.3e-6, 9.0e-7,
+7.2e-7, 1.04e-7, 9.6e-9, 9.6e-10; pendiente 1.8, 2.0 y 2.1 para δ ≤ 10⁻³ (desacuerdo relativo 8·10⁻⁸ con δ = 10⁻⁴). El «residuo de
+~10⁻⁴ que no baja con δ» del 27-nov era la zona δ ≥ 3·10⁻³, donde el cociente ya no sigue δ² (0.3 y 0.1 dan la misma diferencia):
+el adjunto es la derivada del Ĵ discreto. Causa de la no suavidad a escalas grandes sin comprobar (hipótesis: recorte C ≥ 0 del
+directo, que el adjunto no deriva).
