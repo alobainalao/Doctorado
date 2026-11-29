@@ -34,7 +34,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
 from matplotlib.animation import FFMpegWriter
-from matplotlib.colors import Normalize, SymLogNorm
+from matplotlib.colors import LogNorm, Normalize, SymLogNorm
 from matplotlib.patches import Polygon as MplPolygon
 from matplotlib.path import Path as MplPath
 
@@ -104,7 +104,10 @@ def main():
         C = [z["C"] * mgL] + [z["Cim"][r] * mgL for r in range(3)]
         cmax = max(float(c.max()) for c in C)
         nH = Normalize(float(np.floor(z["H"].min())), float(np.ceil(z["H"].max())))
-        nU = Normalize(0.0, float(np.percentile(U, 99.0)))       # |u| lineal saturada en el percentil 99 (animar.py)
+        # |u|: escala de las rejillas de la versión ampliada (animate_grid_3col.py, «V»: lineal de 0 a 4.5·10⁻⁴ m/s = 38.9 m/día,
+        # satura junto al pozo y en la capa superior); REJILLA_U=log:a:b la cambia a logarítmica de a a b m/día (prueba).
+        _ru = os.environ.get("REJILLA_U", "lin:0:38.88").split(":")
+        nU = LogNorm(float(_ru[1]), float(_ru[2])) if _ru[0] == "log" else Normalize(float(_ru[1]), float(_ru[2]))
         nC = Normalize(0.0, cmax)
         paneles = [(z["H"], r"$h$", nH, cmap_main), (U, r"$|\mathbf{u}|$", nU, cmap_main),
                    (C[0], r"$C_m$ (móvil)", nC, cmap_h)] + \
