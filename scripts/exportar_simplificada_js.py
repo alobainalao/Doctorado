@@ -309,6 +309,38 @@ def campos_js():
     return sal
 
 
+# Serie 33 (carga en P1, data/output/optimizacion_nitrato_vscale_malla_eje_g1_prom): los tres modelos con su corrida principal, la
+# reanudación desde la iteración 25 (reinicio25: SIN el estado del optimizador, se reinicia desde ese punto) y el arranque en
+# z_p⁰ = −200 m (zp200), cada una unida a sus continuaciones (_sigue; en mrmt_block la principal sigue en _sigue2, el primer
+# _sigue se abortó a los 8 iterados). Todas se pararon a mano o por la parada práctica de entonces, sin χ < 10⁻⁴ (pedido del
+# usuario del 29-nov: incorporarlas como resultados preliminares). Por corrida: [iteración acumulada, Ĵ, χ, z_p].
+SERIE33 = os.path.join(CODIGO, "data", "output", "optimizacion_nitrato_vscale_malla_eje_g1_prom")
+CADENAS33 = {
+    "adr": {"principal": ["adr", "adr_sigue"], "reinicio25": ["adr_reinicio25"], "zp200": ["adr_zp200", "adr_zp200_sigue"]},
+    "mrmt_semi": {"principal": ["mrmt_semi", "mrmt_semi_sigue"], "reinicio25": ["mrmt_semi_reinicio25"], "zp200": ["mrmt_semi_zp200"]},
+    "mrmt_block": {"principal": ["mrmt_block", "mrmt_block_sigue2"], "reinicio25": ["mrmt_block_reinicio25", "mrmt_block_reinicio25_sigue"],
+                   "zp200": ["mrmt_block_zp200", "mrmt_block_zp200_sigue"]},
+}
+
+
+def serie33_js():
+    sal = {}
+    for m, corridas in CADENAS33.items():
+        sal[m] = {}
+        for c, archivos in corridas.items():
+            hist, base = [], 24 if c == "reinicio25" else 0     # el iterado 1 de reinicio25 es el 25 de la principal
+            for k, a in enumerate(archivos):
+                L = jsonl(os.path.join(SERIE33, f"{a}_progreso.jsonl"))
+                if k:
+                    L = L[1:]                                      # el iterado 1 de una continuación repite el último
+                for r in L:
+                    base += 1
+                    hist.append([base, round(float(r["J"]), 7), float(f"{float(r['chi']):.3g}"), round(float(r["x"][-1]), 2)])
+            fin = json.load(open(os.path.join(SERIE33, f"{archivos[-1]}.json"))) if os.path.exists(os.path.join(SERIE33, f"{archivos[-1]}.json")) else {}
+            sal[m][c] = dict(historia=hist, msg=fin.get("msg", ""))
+    return sal
+
+
 def main(pres=None):
     pres = pres or PRES_DEF
     dest = os.path.join(pres, "src", "slides-avance3s")
@@ -317,6 +349,12 @@ def main(pres=None):
         fh.write(f"// Generado por codigo/scripts/exportar_simplificada_js.py (serie {SERIE}, MRMT por bloques, FEniCSx). No editar a mano.\n")
         fh.write("export const BLOQUE = " + json.dumps(o, separators=(",", ":")) + ";\n")
     print(f"optimoBloque.js: iterado {o['nit']}, Ĵ={o['J']:.6f}, z_p={o['zp']:.2f}, verificaciones {len(o['verificacion'])}")
+    s33 = serie33_js()
+    with open(os.path.join(dest, "serie33.js"), "w") as fh:
+        fh.write("// Generado por codigo/scripts/exportar_simplificada_js.py (serie 33: ADR, MRMT semi y MRMT bloque, carga en P1; preliminar,"
+                 " sin χ < 1e-4). No editar a mano.\n")
+        fh.write("export const SERIE33 = " + json.dumps(s33, separators=(",", ":"), ensure_ascii=False) + ";\n")
+    print("serie33.js: " + ", ".join(f"{m} {len(v['principal']['historia'])}/{len(v['reinicio25']['historia'])}/{len(v['zp200']['historia'])}" for m, v in s33.items()))
     c = campos_js()
     if c:
         ruta = os.path.join(dest, "camposBloque.js")
