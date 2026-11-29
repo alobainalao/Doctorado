@@ -75,3 +75,14 @@ escala del campo, RLE en base64). El `inicial.npz` anterior (12 cuadros) queda c
 `scripts/exportar_simplificada.py js` con los resultados de R1 (y R2, R3 en la consistencia): láminas 3 (estado), 13 y 17
 (sensibilidad y verificación), 18 (adjuntos), 21 (convergencia de R1 con R2 y R3 superpuestas), 22 (efecto físico del óptimo) y
 23 (cierre). Compilar, revisar las 25 láminas en claro y oscuro, publicar.
+
+## Resultado (29-nov)
+
+R1 (`r1` + `r1_sigue`) se detuvo por χ = 7.8·10⁻⁵ < 10⁻⁴ en el iterado 176 (77 de la continuación, 01:11): Ĵ = 0.4462169,
+z_p = −415.945 m (J₁ 0.10654, J₂ 0.15410, J₃ 0.18558). R2 (`r2` + `r2_sigue`) terminó en el mismo iterado con máx |Δx| = 0:
+la reanudación exacta reproduce la corrida. R3 (desde −200 m, 77 iteraciones): Ĵ = 0.4462138, z_p = −414.855 m; frente a R1,
+|Δz_p| = 1.09 m (el criterio de 1 m se excede por 0.09 m), |ΔĴ|/Ĵ = 7·10⁻⁶ (criterio 10⁻³ cumplido), caudales a 0.09 % como
+máximo (0.02 % en norma). R3 queda 3·10⁻⁶ por debajo de R1; con Ĵ'' ≈ 3.3·10⁻⁶ /m², 1.09 m equivalen a ~2·10⁻⁶ en Ĵ: a esa
+escala z_p no está determinado y las dos corridas son el mismo óptimo dentro de la tolerancia de χ. Los términos sí se
+reparten distinto (J₁ +0.8 %, J₂ −0.3 % en R3): la profundidad intercambia calidad por instalación. campos_optimo y la
+exportación a la presentación, 01:16–01:39.

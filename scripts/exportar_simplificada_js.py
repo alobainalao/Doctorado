@@ -314,7 +314,7 @@ def main(pres=None):
     dest = os.path.join(pres, "src", "slides-avance3s")
     o = optimo_js()
     with open(os.path.join(dest, "optimoBloque.js"), "w") as fh:
-        fh.write("// Generado por codigo/scripts/exportar_simplificada_js.py (serie 33, MRMT por bloques, FEniCSx). No editar a mano.\n")
+        fh.write(f"// Generado por codigo/scripts/exportar_simplificada_js.py (serie {SERIE}, MRMT por bloques, FEniCSx). No editar a mano.\n")
         fh.write("export const BLOQUE = " + json.dumps(o, separators=(",", ":")) + ";\n")
     print(f"optimoBloque.js: iterado {o['nit']}, Ĵ={o['J']:.6f}, z_p={o['zp']:.2f}, verificaciones {len(o['verificacion'])}")
     c = campos_js()
