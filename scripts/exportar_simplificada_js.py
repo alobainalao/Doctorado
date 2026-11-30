@@ -103,8 +103,10 @@ def optimo_js():
             fd = (v["mas"]["J"] - v["menos"]["J"]) / (2 * v["delta"])
             fd1 = (v["mas"]["J1"] - v["menos"]["J1"]) / (2 * v["delta"])
             ad, ad1 = float(g @ sd), float((g - g_eco) @ sd)
+            # Ĵ(x⁰ ± δ s⊙d) y Ĵ(x⁰) para la prueba de Taylor de un lado (restos r₀ = |Ĵ₊ − Ĵ₀|, r₁ = |Ĵ₊ − Ĵ₀ − δ A|)
             verif.append(dict(direccion=v["direccion"], delta=v["delta"], adjunto=ad, fd=fd, err=abs(ad - fd) / abs(fd),
-                              adjunto_J1=ad1, fd_J1=fd1, err_J1=abs(ad1 - fd1) / abs(fd1)))
+                              adjunto_J1=ad1, fd_J1=fd1, err_J1=abs(ad1 - fd1) / abs(fd1),
+                              Jmas=float(v["mas"]["J"]), Jmenos=float(v["menos"]["J"]), J0=float(z["J"])))
         g = g.tolist()
     terminos = {}
     for etq in ("inicial", "optimo"):
