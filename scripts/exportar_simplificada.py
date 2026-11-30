@@ -209,6 +209,9 @@ if __name__ == "__main__":
         barrido(*pos[1:4], recorte=opc.get("recorte", "1") != "0", grado_h=opc.get("grado_h"))
     elif pos[0] == "verificar":
         verificar(*pos[1:5])
+    elif pos[0] == "validacion":        # casos de validación del modelo por bloques y estado de trust-constr de R1 (30-nov)
+        from scripts.exportar_simplificada_js import validacion_main
+        validacion_main(pos[1] if len(pos) > 1 else None)
     elif pos[0] == "js":
         from scripts.exportar_simplificada_js import main as js
         js(pos[1] if len(pos) > 1 else None)

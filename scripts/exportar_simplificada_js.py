@@ -341,6 +341,100 @@ def serie33_js():
     return sal
 
 
+# Casos de validación del modelo por bloques con la configuración de la serie 34 (pedido del usuario del 30-nov-2026: «correr
+# los casos benchmark con este modelo»): config/<V>_<caso>.json, salidas en optimizacion_<V>_<caso>/mrmt_block*. Lo que se
+# espera sale sin EDP: sin nitrato, el problema cuadrático de experimentos/validacion_esperada.py (esperado.json); sin
+# demanda, Q = 0 (bombear solo cuesta) con el tanque quieto en S_0; sin costos (koppa = 0, peso_op = 0), solo J_m: el pozo
+# baja hasta donde la pluma no llega y Ĵ → 0.
+CASOS_VAL = ("sin_demanda", "sin_nitrato", "sin_costos")
+
+
+def validacion_js():
+    from types import SimpleNamespace
+    from funtions import water_supply as ws
+    sal = {}
+    for caso in CASOS_VAL:
+        dir_c = os.path.join(CODIGO, "data", "output", f"optimizacion_{V}_{caso}")
+        tray = jsonl(os.path.join(dir_c, "mrmt_block_progreso.jsonl"))
+        ruta_e = os.path.join(dir_c, "esperado.json")
+        esp = json.load(open(ruta_e)) if os.path.exists(ruta_e) else None
+        if not tray:
+            sal[caso] = dict(estado="sin datos")
+            if esp:
+                sal[caso]["esperado"] = dict(zp=esp["zp"], J=esp["J"], J2=esp["J2"], J3=esp["J3"], Q=esp["Q"], S=esp["S"])
+            continue
+        p = SimpleNamespace(**json.load(open(os.path.join(CODIGO, "config", f"{V}_{caso}.json"))))
+        x = np.asarray(tray[-1]["x"], float)
+        fin = json.load(open(os.path.join(dir_c, "mrmt_block.json"))) if os.path.exists(os.path.join(dir_c, "mrmt_block.json")) else None
+        S = [p.S0] + ws.storage_trajectory(x[:-1], p).tolist()
+        d = dict(estado="final" if fin else "en curso", msg=fin["msg"] if fin else "", nit=int(tray[-1]["nit"]),
+                 J=float(tray[-1]["J"]), chi=float(tray[-1]["chi"]), zp=float(x[-1]),
+                 Q=[round(float(q), 5) for q in x[:-1]], S=[round(float(s), 1) for s in S],
+                 historia=[[int(r["nit"]), round(float(r["J"]), 8), float(f"{float(r['chi']):.3g}"), round(float(r["x"][-1]), 3)] for r in tray],
+                 terminos=fin["tabla"]["optimo"] if fin else None, inicio=fin["tabla"]["x0"] if fin else None)
+        if esp:
+            e = esp
+            d["esperado"] = dict(zp=e["zp"], J=e["J"], J2=e["J2"], J3=e["J3"], Q=e["Q"], S=e["S"])
+            d["dif_Q"] = float(np.max(np.abs(np.asarray(e["Q"]) - x[:-1])))
+        sal[caso] = d
+    return sal
+
+
+def estado_r1_js():
+    """Estado de trust-constr guardado en cada iteración de R1 y su continuación (mrmt_block_r1[_sigue]_estado/itNNN.npz):
+    [nit, μ, tolerancia del subproblema, radio, penalización, ¿se movió x?], con Ĵ, χ y z_p del registro de progreso."""
+    filas = {}
+    for d in ("mrmt_block_r1_estado", "mrmt_block_r1_sigue_estado"):
+        for f in sorted(glob.glob(os.path.join(DIR_OPT, d, "it*.npz"))):
+            z = np.load(f, allow_pickle=True)
+            # la continuación repite el último estado de la corrida: se conserva el de la corrida
+            filas.setdefault(int(z["nit"]), (float(z["barrera"]), float(z["tolerancia"]), float(z["radio"]), float(z["penalizacion"]), z["x"].copy()))
+    prog = {int(r["nit"]): r for r in con_continuacion("r1")}
+    sal, prev = [], None
+    for n in sorted(filas):
+        mu, tol, rad, pen, x = filas[n]
+        r = prog.get(n, {})
+        sal.append([n, float(f"{mu:.4g}"), float(f"{tol:.4g}"), float(f"{rad:.4g}"), pen, prev is None or bool(np.any(x != prev)),
+                    round(float(r.get("J", float("nan"))), 8), float(f"{float(r.get('chi', float('nan'))):.3g}"), round(float(x[-1]), 3)])
+        prev = x
+    return sal
+
+
+def uad_js():
+    """Datos de U_ad para la lámina de estudio de las 360 desigualdades: Q̄_n (disponibilidad horaria de la bomba), demanda d_n,
+    V_s·Δt, S_0, S_max, ventana W y cota del ciclo, y el óptimo de R1 (Q_n, S_n, sumas por ventana)."""
+    from types import SimpleNamespace
+    from funtions import water_supply as ws
+    p = SimpleNamespace(**json.load(open(os.path.join(CODIGO, "config", f"{V}.json"))))
+    nt = int(round(p.T / p.dt))
+    Ad, ld, ud = ws.pump_duty_constraint(p, nt + 1, p.Q_max)
+    x = np.asarray(con_continuacion("r1")[-1]["x"], float)
+    Q = x[:-1]
+    return dict(Qbar=[round(float(q), 5) for q in ws.pump_upper_bounds(p, nt, p.Q_max)],
+                d=[round(float(v), 1) for v in ws.demand_vector(p, nt)], VsDt=float(p.Vscale * p.dt), S0=float(p.S0), Smax=float(p.S_max),
+                Qmax=float(p.Q_max), zmin=float(p.zp_min), zmax=float(p.zp_max), W=int(np.count_nonzero(Ad[0])), cota_ciclo=float(ud[0]),
+                ton=float(p.pump_ton), toff=float(p.pump_toff), dt_h=float(p.dt) / 3600.0,
+                Q=[round(float(q), 5) for q in Q], S=[round(float(s), 2) for s in ws.storage_trajectory(Q, p)],
+                ciclo=[round(float(v), 5) for v in Ad[:, :-1] @ Q], zp=float(x[-1]))
+
+
+def validacion_main(pres=None):
+    pres = pres or PRES_DEF
+    dest = os.path.join(pres, "src", "slides-avance3s")
+    v = validacion_js()
+    with open(os.path.join(dest, "validacionBloque.js"), "w") as fh:
+        fh.write(f"// Generado por codigo/scripts/exportar_simplificada_js.py (validación del modelo por bloques, configuración {V}). No editar a mano.\n")
+        fh.write("export const VALIDACION = " + json.dumps(v, separators=(",", ":"), ensure_ascii=False) + ";\n")
+        fh.write("export const UAD = " + json.dumps(uad_js(), separators=(",", ":")) + ";\n")
+    print("validacionBloque.js: " + ", ".join(f"{k} {c.get('estado')} it {c.get('nit', '-')}" for k, c in v.items()))
+    e = estado_r1_js()
+    with open(os.path.join(dest, "estadoR1.js"), "w") as fh:
+        fh.write("// Generado por codigo/scripts/exportar_simplificada_js.py: estado de trust-constr en cada iteración de R1 (serie 34)"
+                 " [nit, μ, tolerancia, radio, penalización, x se movió, Ĵ, χ, z_p]. No editar a mano.\n")
+        fh.write("export const ESTADO_R1 = " + json.dumps(e, separators=(",", ":")) + ";\n")
+    print(f"estadoR1.js: {len(e)} iteraciones")
+
+
 def main(pres=None):
     pres = pres or PRES_DEF
     dest = os.path.join(pres, "src", "slides-avance3s")

@@ -25,13 +25,15 @@ import numpy as np
 def pesos_J(p, T_total):
     """Pesos (w1, w2, w3) de J1, J2, J3 (mismos que fenicsx/adjoint.py:_pesos_J). Sin `normalizar_J` valen 1.
     Con `normalizar_J` cada término se divide entre su máximo posible: J1 entre C_ref²·T (C_ref = límite de salud,
-    en unidades de C), J2 entre max|z_p − z0|² sobre [zp_min, zp_max], J3 entre Q_max²·T·max|z_p − z0|."""
+    en unidades de C), J2 entre max|z_p − z0|² sobre [zp_min, zp_max], J3 entre Q_max²·T·max|z_p − z0|.
+    `peso_op` (opcional, 1 por omisión) multiplica J3: 0 en el caso de validación sin costo de extracción."""
+    peso_op = float(getattr(p, "peso_op", 1.0))
     if not getattr(p, "normalizar_J", False):
-        return 1.0, 1.0, 1.0
+        return 1.0, 1.0, peso_op
     z0 = float(getattr(p, "z0", 0.0))
     dz = max(abs(float(p.zp_min) - z0), abs(float(p.zp_max) - z0))
     Q_max = float(getattr(p, "Q_max", 1e-2))
-    return 1.0 / (float(p.C_ref) ** 2 * T_total), 1.0 / dz ** 2, 1.0 / (Q_max ** 2 * T_total * dz)
+    return 1.0 / (float(p.C_ref) ** 2 * T_total), 1.0 / dz ** 2, peso_op / (Q_max ** 2 * T_total * dz)
 
 
 def conjunto_admisible(p, nQ, zp_lo, zp_hi):
