@@ -4,12 +4,6 @@ import pandas as pd
 import io
 import matplotlib.pyplot as plt
 
-def filtrar_puntos_cercanos(puntos, tolerancia=5):
-    puntos_unicos = []
-    for p in puntos:
-        if all(abs(p[0] - q[0]) > tolerancia or abs(p[1] - q[1]) > tolerancia for q in puntos_unicos):
-            puntos_unicos.append(p)
-    return puntos_unicos
 
 
 def interpolar_bidimensional(puntos_malla, puntos, valores):
@@ -50,11 +44,6 @@ def generar_puntos(lista_x, lista_y):
     return puntos
 
 
-def split_point(puntos):
-    puntos = np.array(puntos)
-    int_id = [6, 7, 8, 10]
-    ext_id = [15, 11, 4, 3, 2, 1, 0, 5, 9, 12, 13, 14]
-    return puntos[ext_id], puntos[int_id]
 
 
 def plotear_campo_interpolado(malla, campo, nombre_archivo):

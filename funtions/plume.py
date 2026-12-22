@@ -98,63 +98,6 @@ def compute_plume_streamline(pkl_path, ds=30.0, n_steps=5000, ruta=_CACHE_PATH):
     return streamline
 
 
-def plume_cone_dist(pts, streamline, w0=80.0, w1=600.0, depth_below=150.0):
-    """
-    Distancia efectiva de cada punto a la pluma con ancho de cono variable.
-
-    El cono se ensancha linealmente desde w0 (en fnte, s=0) hasta w1
-    (en el outlet, s=L). Para un punto dentro del cono (d < w_local), la
-    distancia efectiva se escala a [0, w0] para que el espaciado mínimo
-    se aplique en todo el interior del cono.
-
-        d_eff = d * w0 / w_local   si d < w_local
-              = d                  si d >= w_local
-
-    Args:
-        pts       : (N, 2) puntos de consulta
-        streamline: (M, 2) eje de la pluma
-        w0        : semi-ancho mínimo del cono en fnte [m]
-        w1        : semi-ancho máximo del cono en outlet [m]
-
-    Devuelve:
-        d_eff : (N,) distancia efectiva al eje de la pluma
-    """
-    pts = np.atleast_2d(pts)
-    seg_vecs = np.diff(streamline, axis=0)          # (M-1, 2)
-    seg_len2 = np.einsum('ij,ij->i', seg_vecs, seg_vecs)  # (M-1,)
-
-    # Longitudes acumuladas (para parametrizar el cono)
-    seg_len = np.sqrt(np.maximum(seg_len2, 1e-20))
-    arc = np.concatenate([[0.0], np.cumsum(seg_len)])  # (M,)
-    L = arc[-1]
-
-    n_pts = len(pts)
-    d_eff = np.full(n_pts, np.inf)
-
-    for k, (a, ab, l2, l) in enumerate(zip(streamline[:-1], seg_vecs, seg_len2, seg_len)):
-        if l2 < 1e-20:
-            continue
-        t = np.clip(((pts - a) @ ab) / l2, 0.0, 1.0)
-        proj = a + t[:, None] * ab
-        d_lat = np.linalg.norm(pts - proj, axis=1)   # distancia lateral al eje
-
-        # Penalizar puntos que quedan más de depth_below metros POR DEBAJO
-        # de la proyección sobre el eje (z_pts < z_proj - depth_below).
-        z_proj = proj[:, 1]
-        dz_below = np.maximum(0.0, z_proj - depth_below - pts[:, 1])
-        d = np.sqrt(d_lat**2 + dz_below**2)
-
-        # Posición normalizada a lo largo del eje (0 = fnte, 1 = outlet)
-        s_norm = np.clip((arc[k] + t * l) / L, 0.0, 1.0)
-        w_local = w0 + (w1 - w0) * s_norm
-
-        # Dentro del cono lateral: escalar para que w_local → w0
-        inside = d_lat < w_local
-        d_scaled = np.where(inside, d_lat * w0 / w_local + dz_below, d)
-
-        d_eff = np.minimum(d_eff, d_scaled)
-
-    return d_eff
 
 
 def get_plume_streamline(pkl_path=None):

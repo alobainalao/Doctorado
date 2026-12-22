@@ -78,12 +78,6 @@ def fuente_C(t, T):
     pico, base = (1e-11, 1e-12) if A is None else (float(A), float(A) / 10.0)
     return pico * t/T * np.exp(-8*t/T) + base * (1 - np.exp(-8*t/T))
 
-def normalizar_delta_area(delta, wi):
-    """Reescala la delta discreta (Σδ_i = 1) para que ∫δ dΩ ≈ Σ δ_i·w_i = 1,
-    con w_i los pesos de cuadratura (área nodal). Así el caudal extraído es Q
-    y no Q·(área de los nodos cerca del pozo): no depende de la malla."""
-    s = float(np.sum(delta * wi))
-    return delta / s if s > 0 else delta
 
 
 def discrete_delta(nodes, x_p, radius):
@@ -202,11 +196,6 @@ def update_pozo(d, pozo_cor):
     d.dgauss_p = d.gauss_p * dz / eo ** 2
     return d
 
-def get_solucion(props, filepath):
-
-    with np.load(filepath, allow_pickle=True) as data:
-
-        return [data[prop] for prop in props]
 
 
 # ============================================================

@@ -164,40 +164,6 @@ def _s(d, s_min, s_max, d_far):
     )
 
 
-def _well_vertical_cone(
-    pts,
-    pozo,
-    s_min,
-    s_max,
-    r0=WELL_R0,
-    r1=WELL_R1,
-    z_top=200.0,
-):
-    """Cono de refinamiento por encima del pozo."""
-    pts = np.atleast_2d(np.asarray(pts, dtype=float))
-
-    xp, zp = float(pozo[0]), float(pozo[1])
-    dz = pts[:, 1] - zp
-    dx = np.abs(pts[:, 0] - xp)
-
-    denominator = z_top - zp
-
-    if abs(denominator) < 1e-12:
-        dz_norm = np.zeros_like(dz)
-    else:
-        dz_norm = np.clip(dz / denominator, 0.0, 1.0)
-
-    width = r0 + (r1 - r0) * dz_norm
-
-    d_inside = dx * r0 / np.maximum(width, 1e-10)
-    d_outside = dx - width + r0
-    d_cone = np.where(dx < width, d_inside, d_outside)
-
-    # El cono aplica desde r0 por debajo del pozo hasta z=-150 m.
-    active = (dz >= -r0) & (pts[:, 1] <= -150.0)
-    d_eff = np.where(active, d_cone, r1 + 400.0)
-
-    return _s(d_eff, s_min, s_max, WELL_D_FAR)
 
 
 def _get_plume_geometry():
@@ -543,9 +509,6 @@ def prepare_spacing_cache(
     return cache
 
 
-def clear_spacing_cache_memory():
-    """Vacía la caché en memoria, pero conserva el archivo del disco."""
-    _SPACING_CACHE.clear()
 
 
 def _dist_to_boundary(xy, vert):
@@ -628,33 +591,6 @@ def spacing_func_cached(
     return s
 
 
-def compare_spacing_functions(
-    points,
-    grid_step=DEFAULT_GRID_STEP,
-):
-    """Compara la función original con la aproximación precalculada."""
-    points = np.atleast_2d(np.asarray(points, dtype=float))
-
-    exact = spacing_func(points)
-    cached = spacing_func_cached(points, grid_step=grid_step)
-
-    error = cached - exact
-
-    report = {
-        "max_abs_error": float(np.max(np.abs(error))),
-        "mean_abs_error": float(np.mean(np.abs(error))),
-        "exact": exact,
-        "cached": cached,
-        "error": error,
-    }
-
-    print(
-        "Comparación de espaciamiento: "
-        f"error máximo={report['max_abs_error']:.6g}; "
-        f"error medio={report['mean_abs_error']:.6g}"
-    )
-
-    return report
 
 
 # ============================================================
