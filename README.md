@@ -2,8 +2,8 @@
 
 > Rama `main`: modelo sin término explícito de sumidero $W_-$, con almacenamiento $-S_s\,\partial_t h\,C$ y salida
 > libre en $\Gamma_{\rm out}$, en dos discretizaciones (RBF-FD «bfr» y elementos finitos «fenicsx») sobre la misma malla.
-> Ver `docs/EQUIVALENCIAS_LEGACY.md`, `docs/PENDIENTES.md`, `docs/resultados_modelo_nuevo.md`,
-> `docs/parametros_nitrato.md` y `docs/adjunto_sin_sumidero.pdf`. Benchmarks del libro en `benchmarks_libro/`.
+> Ver `docs/resultados_modelo_nuevo.md`, `docs/parametros_nitrato.md` y `docs/adjunto_sin_sumidero.pdf`
+> (`docs/EQUIVALENCIAS_LEGACY.md` y `docs/PENDIENTES.md` están en `archivo/docs/`). Benchmarks del libro en `benchmarks_libro/`.
 > El material histórico (scripts legacy, auditorías, experimentos resueltos y las métricas de las corridas borradas)
 > está en `archivo/` (ver `archivo/README.md`); el estado anterior a la limpieza del 12-nov-2026 está en el tag
 > `antes-limpieza-2026-11-12`.
@@ -23,13 +23,18 @@ acuíferos), con:
 
 ## Estructura
 
-- `preprocessing/`: generación de matrices y malla
-- `funtions/`: operadores matemáticos y runtime
-- `view/`: visualización y animación
+- `preprocessing/`: generación de matrices y malla (`malla_conos.py`, `malla_compartida.py`)
+- `funtions/`: núcleo BFR (RBF-FD): operadores, paso de tiempo, adjunto, optimizador. El nombre del paquete
+  conserva la errata histórica; renombrarlo toca ~70 archivos, por eso no se ha hecho
+- `fenicsx/`: backend de elementos finitos (directo, adjunto, malla)
+- `view/`, `visualization/`: gráficas y animaciones (`view/animation.py` reexporta de `funtions/optimizacion_bfr.py`)
 - `postprocessing/`: curvas de llegada (BTCs)
-- `config/`: parámetros (`default.json`) y geometría
-- `experimentos/`: casos de estudio BFR vs FEniCS (catálogo, lanzador, comparación) — ver `experimentos/README.md`
-- `scripts/`: figuras, animaciones y análisis; `scripts/legacy/` = scripts retirados
+- `config/`: parámetros (`default.json` = benchmark estándar, no tocar) y variantes de las series en `nitrato_*.json`
+- `experimentos/`: lanzador único BFR vs FEniCS (catálogo, comparación, optimización) — ver `experimentos/README.md`
+- `benchmarks_libro/`, `tests/`: bancos de verificación (Manzoni, Taylor, banco 1D)
+- `scripts/`: exportación a presentaciones, animaciones y métricas; `figures/` = salidas
+- `docs/`: notas y documentos técnicos vigentes; lo obsoleto, en `archivo/`
+- `data/`: entradas y salidas de corridas (no están en git)
 
 ## Uso
 
