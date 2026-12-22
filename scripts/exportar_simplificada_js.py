@@ -87,16 +87,20 @@ def optimo_js():
         if t:
             cons[etq] = dict(nit=t[-1]["nit"] + previas, J=t[-1]["J"], chi=t[-1]["chi"], zp=t[-1]["x"][-1],
                              historia=[[r["nit"] + previas, r["J"], r["chi"], r["x"][-1]] for r in t])
+    z0 = json.load(open(os.path.join(CODIGO, "config", f"{V}.json")))["z0"]
+
+    def grad_eco(z):
+        # gradiente de J2 + J3, con J2 = c2 (z_p − z0)² y J3 = c3 Σ Q² |z_p − z0| (pesos de los valores en ese punto); ∇J1 = ∇Ĵ − esto
+        Q, zp = z["x"][:-1], z["x"][-1]
+        c2, c3 = float(z["J2"]) / (zp - z0) ** 2, float(z["J3"]) / (np.sum(Q ** 2) * abs(zp - z0))
+        return np.concatenate([2 * c3 * Q * abs(zp - z0), [2 * c2 * (zp - z0) + c3 * np.sum(Q ** 2) * np.sign(zp - z0)]])
+
     ref = os.path.join(DIR_SIM, "inicial.npz")
     z = np.load(ref) if os.path.exists(ref) else None
     g = z["grad"] if z is not None and "grad" in z.files else None
     verif = []
     if g is not None:
-        # gradiente de J1 = ∇Ĵ − ∇(J2 + J3), con J2 = c2 (z_p − z0)² y J3 = c3 Σ Q² |z_p − z0| (pesos de los valores en x⁰)
-        z0 = json.load(open(os.path.join(CODIGO, "config", f"{V}.json")))["z0"]
-        x0 = z["x"]; Q, zp = x0[:-1], x0[-1]
-        c2, c3 = float(z["J2"]) / (zp - z0) ** 2, float(z["J3"]) / (np.sum(Q ** 2) * abs(zp - z0))
-        g_eco = np.concatenate([2 * c3 * Q * abs(zp - z0), [2 * c2 * (zp - z0) + c3 * np.sum(Q ** 2) * np.sign(zp - z0)]])
+        g_eco = grad_eco(z)
         for ruta in sorted(glob.glob(os.path.join(DIR_SIM, "verif_inicial_*.json"))):
             v = json.load(open(ruta))
             sd = np.asarray(v["s"]) * np.asarray(v["d"])
@@ -108,6 +112,18 @@ def optimo_js():
                               adjunto_J1=ad1, fd_J1=fd1, err_J1=abs(ad1 - fd1) / abs(fd1),
                               Jmas=float(v["mas"]["J"]), Jmenos=float(v["menos"]["J"]), J0=float(z["J"])))
         g = g.tolist()
+    # 1-dic: la misma verificación en el óptimo de R1 con 10 direcciones al azar (semillas 42…51), ∇Ĵ(û) de optimo_adj.npz
+    # (data/output/_logs_malla_conos/cola_verif_optimo.py); dz = metros que se mueve z_p por unidad de δ en esa dirección
+    verif_opt, ref = [], os.path.join(DIR_SIM, "optimo_adj.npz")
+    if os.path.exists(ref):
+        zo = np.load(ref)
+        go, go_eco = zo["grad"], grad_eco(zo)
+        for ruta in sorted(glob.glob(os.path.join(DIR_SIM, "verif_optimo_azar_s*_*.json"))):
+            v = json.load(open(ruta))
+            sd = np.asarray(v["s"]) * np.asarray(v["d"])
+            verif_opt.append(dict(semilla=v["semilla"], delta=v["delta"], dz=float(sd[-1]), adjunto=float(go @ sd),
+                                  fd=(v["mas"]["J"] - v["menos"]["J"]) / (2 * v["delta"]), adjunto_J1=float((go - go_eco) @ sd),
+                                  fd_J1=(v["mas"]["J1"] - v["menos"]["J1"]) / (2 * v["delta"])))
     terminos = {}
     for etq in ("inicial", "optimo"):
         r = os.path.join(DIR_SIM, f"{etq}.npz")
@@ -118,7 +134,7 @@ def optimo_js():
     return dict(nit=ult["nit"], J=ult["J"], chi=ult["chi"], zp=ult["x"][-1], Q=ult["x"][:-1],
                 Q0=ini["x"][:-1], zp0=ini["x"][-1], J0=ini["J"],
                 historia=[[r["nit"], r["J"], r["chi"], r["x"][-1]] for r in tray],
-                consistencia=cons, verificacion=verif, grad0=g, terminos=terminos)
+                consistencia=cons, verificacion=verif, grad0=g, terminos=terminos, verificacion_optimo=verif_opt)
 
 
 def ruta_svg(path):
@@ -358,6 +374,12 @@ def validacion_js():
     for caso in CASOS_VAL:
         dir_c = os.path.join(CODIGO, "data", "output", f"optimizacion_{V}_{caso}")
         tray = jsonl(os.path.join(dir_c, "mrmt_block_progreso.jsonl"))
+        # continuación exacta <caso>/mrmt_block_sigue (30-nov: detenidas en las it. 48 y 47 y reanudadas con --restaurar); su 1.ª
+        # línea repite el último iterado; se numera como la corrida
+        sig = jsonl(os.path.join(dir_c, "mrmt_block_sigue_progreso.jsonl"))
+        if tray and sig:
+            base = tray[-1]["nit"] - 1
+            tray += [r for r in (dict(r, nit=r["nit"] + base) for r in sig) if r["nit"] > tray[-1]["nit"]]
         ruta_e = os.path.join(dir_c, "esperado.json")
         esp = json.load(open(ruta_e)) if os.path.exists(ruta_e) else None
         if not tray:
@@ -367,7 +389,8 @@ def validacion_js():
             continue
         p = SimpleNamespace(**json.load(open(os.path.join(CODIGO, "config", f"{V}_{caso}.json"))))
         x = np.asarray(tray[-1]["x"], float)
-        fin = json.load(open(os.path.join(dir_c, "mrmt_block.json"))) if os.path.exists(os.path.join(dir_c, "mrmt_block.json")) else None
+        ruta_fin = next((r for r in (os.path.join(dir_c, f"mrmt_block{e}.json") for e in ("_sigue", "")) if os.path.exists(r)), None)
+        fin = json.load(open(ruta_fin)) if ruta_fin else None
         S = [p.S0] + ws.storage_trajectory(x[:-1], p).tolist()
         d = dict(estado="final" if fin else "en curso", msg=fin["msg"] if fin else "", nit=int(tray[-1]["nit"]),
                  J=float(tray[-1]["J"]), chi=float(tray[-1]["chi"]), zp=float(x[-1]),
@@ -444,7 +467,7 @@ def main(pres=None):
     with open(os.path.join(dest, "optimoBloque.js"), "w") as fh:
         fh.write(f"// Generado por codigo/scripts/exportar_simplificada_js.py (serie {SERIE}, MRMT por bloques, FEniCSx). No editar a mano.\n")
         fh.write("export const BLOQUE = " + json.dumps(o, separators=(",", ":")) + ";\n")
-    print(f"optimoBloque.js: iterado {o['nit']}, Ĵ={o['J']:.6f}, z_p={o['zp']:.2f}, verificaciones {len(o['verificacion'])}")
+    print(f"optimoBloque.js: iterado {o['nit']}, Ĵ={o['J']:.6f}, z_p={o['zp']:.2f}, verificaciones {len(o['verificacion'])}, en el óptimo {len(o['verificacion_optimo'])}")
     s33 = serie33_js()
     with open(os.path.join(dest, "serie33.js"), "w") as fh:
         fh.write("// Generado por codigo/scripts/exportar_simplificada_js.py (serie 33: ADR, MRMT semi y MRMT bloque, carga en P1; preliminar,"

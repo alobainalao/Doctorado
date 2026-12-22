@@ -5,7 +5,7 @@ avance1-doc-simplificada, src/slides-avance3s/). Misma configuración que la opt
 conos y eje de 1 m, Δt = 10 h, 72 pasos, N_r = 3, θ_C = 1, escala f de la fuente y C_ref = 0.05/f.
 
     python -m scripts.exportar_simplificada campos <etiqueta> <iterado> [--adjunto]       # fenics_env, desde codigo/
-    python -m scripts.exportar_simplificada verificar <etiqueta> <iterado> <direccion> <delta>
+    python -m scripts.exportar_simplificada verificar <etiqueta> <iterado> <direccion> <delta> [--semilla=N]
     python scripts/exportar_simplificada.py js [ruta_de_la_presentacion]
 
 <iterado>: un .json con `x` o `x_opt` (p. ej. optimizacion_<V>/mrmt_block.json) o `<ruta>.jsonl:<nit>` (un iterado de
@@ -15,7 +15,8 @@ P1, en el primer paso y cada CADA pasos h, |u| por nodo (media de los triángulo
 P1 (y ψ_h, ψ_C, ψ_im,r); en cada paso la concentración y la carga observadas en el pozo (∫δ_p C, ∫δ_p h, el mismo núcleo de J1); los
 términos de Ĵ y, con --adjunto, el gradiente.
 verificar: J y J1 en x ± δ·(s⊙d), s = (Q_max…, 100 m), d unitario: «grad» = −s⊙∇Ĵ normalizado (necesita el .npz de
-`campos <etiqueta> … --adjunto`), «azar» (semilla 42) o «zp» (solo la profundidad).
+`campos <etiqueta> … --adjunto`), «azar» (semilla 42) o «zp» (solo la profundidad). --semilla=N cambia la semilla de «azar»
+(1-dic, promedio sobre varias direcciones al azar): el archivo pasa a verif_<etiqueta>_azar_s<N>_<delta>.json.
 Variables de entorno: SIMPL_VARIANTE (config, por defecto nitrato_vscale_malla_eje_g1_prom) y SIMPL_SUFIJO (carpeta de
 salida simplificada<sufijo>). Compara, en la configuración real, la derivada direccional del
 adjunto con el cociente centrado (tests/test_gradiente_modelo_nuevo.py lo hace en la configuración de prueba).
@@ -154,7 +155,7 @@ def campos(etiqueta, iterado, adjunto=False, pasos_max=None):
     print(f"[simplificada] guardado {etiqueta}.npz", flush=True)
 
 
-def verificar(etiqueta, iterado, direccion, delta):
+def verificar(etiqueta, iterado, direccion, delta, semilla=None):
     from fenicsx.adjoint import _solve_forward
     x, de = leer_iterado(iterado)
     p, ctx, f = preparar()
@@ -165,17 +166,20 @@ def verificar(etiqueta, iterado, direccion, delta):
     elif direccion == "zp":
         d = np.zeros(len(x)); d[-1] = 1.0
     else:
-        d = np.random.default_rng(42).standard_normal(len(x))
+        d = np.random.default_rng(42 if semilla is None else semilla).standard_normal(len(x))
     d /= np.linalg.norm(d)
     delta = float(delta)
     res = dict(iterado=de, direccion=direccion, delta=delta, d=d.tolist(), s=s.tolist())
+    if semilla is not None:
+        res["semilla"] = semilla
     for signo in (+1, -1):
         xs = x + signo * delta * s * d
         r = _solve_forward(ctx, xs[:-1], float(xs[-1]))
         res["mas" if signo > 0 else "menos"] = dict(J=float(r["J"]), J1=float(r["J1"]))
         print(f"[simplificada] {direccion} δ={delta:g} {'+' if signo > 0 else '−'}: J={r['J']:.10e} J1={r['J1']:.10e}", flush=True)
     os.makedirs(DIR_OUT, exist_ok=True)
-    with open(os.path.join(DIR_OUT, f"verif_{etiqueta}_{direccion}_{delta:g}.json"), "w") as fh:
+    nombre = f"{direccion}_{delta:g}" if semilla is None else f"{direccion}_s{semilla}_{delta:g}"
+    with open(os.path.join(DIR_OUT, f"verif_{etiqueta}_{nombre}.json"), "w") as fh:
         json.dump(res, fh, indent=1)
 
 
@@ -208,7 +212,8 @@ if __name__ == "__main__":
         opc = dict(a[2:].split("=", 1) for a in sys.argv[1:] if a.startswith("--") and "=" in a)
         barrido(*pos[1:4], recorte=opc.get("recorte", "1") != "0", grado_h=opc.get("grado_h"))
     elif pos[0] == "verificar":
-        verificar(*pos[1:5])
+        opc = dict(a[2:].split("=", 1) for a in sys.argv[1:] if a.startswith("--") and "=" in a)
+        verificar(*pos[1:5], semilla=int(opc["semilla"]) if "semilla" in opc else None)
     elif pos[0] == "validacion":        # casos de validación del modelo por bloques y estado de trust-constr de R1 (30-nov)
         from scripts.exportar_simplificada_js import validacion_main
         validacion_main(pos[1] if len(pos) > 1 else None)
